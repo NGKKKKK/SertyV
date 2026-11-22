@@ -1,0 +1,414 @@
+{
+  "info": {
+    "name": "SertyV Read-only API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run against the local backend connected to Sepolia. The Health request detects empty deployments. Sample-data requests skip when certificateCount is zero; they are not counted as evidence for populated Sepolia."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "certificateId",
+      "value": "1"
+    },
+    {
+      "key": "studentAddress",
+      "value": ""
+    },
+    {
+      "key": "institutionAddress",
+      "value": ""
+    },
+    {
+      "key": "certificateHash",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health and deployment state",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "const healthResponse = pm.response.json();",
+              "pm.test('Sepolia chain', () => pm.expect(healthResponse.chainId).to.eql(11155111));",
+              "pm.collectionVariables.set('certificateCount', healthResponse.certificateCount);",
+              "pm.test('Counter is a decimal string', () => pm.expect(healthResponse.certificateCount).to.match(/^[0-9]+$/));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/health"
+      }
+    },
+    {
+      "name": "Sample data (skipped on empty deployments)",
+      "item": [
+        {
+          "name": "Certificate details",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get('certificateCount') === '0') { console.log('SKIPPED: Sepolia has no sample certificates.'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const c = pm.response.json();",
+                  "pm.collectionVariables.set('studentAddress', c.studentAddress);",
+                  "pm.collectionVariables.set('institutionAddress', c.issuerAddress);",
+                  "pm.collectionVariables.set('certificateHash', c.certificateHash);",
+                  "pm.test('Known status', () => pm.expect(['VALID','EXPIRED','REVOKED']).to.include(c.status));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/certificate/{{certificateId}}"
+          }
+        },
+        {
+          "name": "Institution",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get('certificateCount') === '0') { console.log('SKIPPED: Sepolia has no sample certificates.'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/institution/{{institutionAddress}}"
+          }
+        },
+        {
+          "name": "Student history",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get('certificateCount') === '0') { console.log('SKIPPED: Sepolia has no sample certificates.'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Pagination', () => pm.expect(pm.response.json().certificates.length).to.be.at.most(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/student/{{studentAddress}}/certificates?offset=0&limit=2"
+          }
+        },
+        {
+          "name": "Verify matching hash",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get('certificateCount') === '0') { console.log('SKIPPED: Sepolia has no sample certificates.'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Hash matches', () => pm.expect(pm.response.json().hashMatches).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/certificate/verify",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"certificateId\":\"{{certificateId}}\",\"certificateHash\":\"{{certificateHash}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Verify different hash",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get('certificateCount') === '0') { console.log('SKIPPED: Sepolia has no sample certificates.'); pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Hash differs', () => pm.expect(pm.response.json().hashMatches).to.eql(false));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/certificate/verify",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"certificateId\":\"{{certificateId}}\",\"certificateHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Input validation and missing records",
+      "item": [
+        {
+          "name": "Invalid address",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Error code', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_ADDRESS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/institution/abc"
+          }
+        },
+        {
+          "name": "Unregistered institution",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Error code', () => pm.expect(pm.response.json().error.code).to.eql('INSTITUTION_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/institution/0x0000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "name": "Invalid ID zero",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Error code', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_CERTIFICATE_ID'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/certificate/0"
+          }
+        },
+        {
+          "name": "Invalid ID text",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Error code', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_CERTIFICATE_ID'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/certificate/abc"
+          }
+        },
+        {
+          "name": "Missing certificate",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Error code', () => pm.expect(pm.response.json().error.code).to.eql('CERTIFICATE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/certificate/115792089237316195423570985008687907853269984665640564039457584007913129639935"
+          }
+        },
+        {
+          "name": "Invalid hash",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Error code', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_HASH'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/certificate/verify",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"certificateId\":\"1\",\"certificateHash\":\"bad\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Invalid pagination",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Error code', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_PAGINATION'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/student/0x0000000000000000000000000000000000000000/certificates?limit=101"
+          }
+        },
+        {
+          "name": "Empty student",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Empty history', () => pm.expect(pm.response.json().total).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/student/0x0000000000000000000000000000000000000000/certificates"
+          }
+        }
+      ]
+    }
+  ]
+}

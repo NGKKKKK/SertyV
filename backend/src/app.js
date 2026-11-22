@@ -1,0 +1,34 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
+import { createService } from './service.js';
+import institution from './routes/institution.js';
+import certificate from './routes/certificate.js';
+import student from './routes/student.js';
+import health from './routes/health.js';
+import { errorHandler } from './middleware/errorHandler.js';
+export function createApp({ config, web3, logger = console }) {
+  const app = express();
+  app.disable('x-powered-by');
+  // Remain false by default: do not trust client-supplied X-Forwarded-For.
+  app.set('trust proxy', false);
+  app.use((req, res, next) => {
+    const start = performance.now();
+    res.set('Cache-Control', 'no-store');
+    res.on('finish', () => logger.info({ method: req.method, path: req.route ? req.baseUrl + req.route.path : '<unmatched>', status: res.statusCode, durationMs: Math.round(performance.now() - start) }));
+    next();
+  });
+  app.use(helmet());
+  app.use(cors({ origin: config.origins, methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'] }));
+  app.use('/api', rateLimit({ windowMs: 60000, limit: config.rateLimit, standardHeaders: 'draft-8', legacyHeaders: false, handler: (_req, res) => res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' } }) }));
+  app.use(express.json({ limit: '10kb' }));
+  const service = createService(web3);
+  app.use('/api/institution', institution(service));
+  app.use('/api/certificate', certificate(service));
+  app.use('/api/student', student(service));
+  app.use('/api/health', health(service));
+  app.use((_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Endpoint not found.' } }));
+  app.use(errorHandler);
+  return app;
+}

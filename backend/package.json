@@ -1,13 +1,33 @@
 {
-  "name": "backend",
+  "name": "sertyv-read-api",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "private": true,
+  "type": "module",
+  "description": "Public read-only API for CertificateIssuer",
+  "engines": {
+    "node": ">=22.13.0"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs"
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "abi:sync": "node scripts/sync-abi.js",
+    "check:rpc": "node scripts/smoke.js",
+    "pretest": "node scripts/build-test-contract.js",
+    "test:postman": "newman run postman/CertificateIssuer.postman_collection.json"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "ethers": "^6.17.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "helmet": "^8.1.0"
+  },
+  "devDependencies": {
+    "newman": "^6.2.3",
+    "supertest": "^7.1.4",
+    "vitest": "^3.2.4"
+  }
 }
