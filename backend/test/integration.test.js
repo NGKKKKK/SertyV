@@ -110,3 +110,27 @@ describe('API against the real CertificateIssuer on local Hardhat', () => {
     }
   });
 });
+
+describe('signed wallet API workflow on local chain', () => {
+  async function token(signer) {
+    const address = await signer.getAddress();
+    const challenge = (await request(app).post('/api/auth/challenge').send({ address }).expect(200)).body;
+    const signature = await signer.signMessage(challenge.message);
+    return (await request(app).post('/api/auth/login').send({ nonce: challenge.nonce, signature }).expect(200)).body.token;
+  }
+  async function sendPrepared(signer, route, body) {
+    const authorization = 'Bearer ' + await token(signer);
+    const response = await request(app).post(route).set('Authorization', authorization).send(body).expect(200);
+    return (await signer.sendTransaction(response.body.transaction)).wait();
+  }
+  it('registers, verifies, issues and revokes using transactions signed by the correct wallets', async () => {
+    const target = await stranger.getAddress();
+    await sendPrepared(stranger, '/api/institution/register', { name: 'New institution' });
+    await sendPrepared(admin, '/api/institution/' + target + '/verify', {});
+    await sendPrepared(stranger, '/api/certificate/issue', { studentAddress, studentName: 'Student', courseTitle: 'API workflow', expiryDays: 0 });
+    const id = (await contract.certificateCount()).toString();
+    expect((await request(app).get('/api/certificate/' + id).expect(200)).body.status).toBe('VALID');
+    await sendPrepared(stranger, '/api/certificate/' + id + '/revoke', {});
+    expect((await request(app).get('/api/certificate/' + id).expect(200)).body.status).toBe('REVOKED');
+  });
+});

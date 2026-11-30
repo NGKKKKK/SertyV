@@ -42,6 +42,8 @@ export function createWeb3(config) {
       if (network.chainId !== BigInt(config.chainId)) throw new Error('RPC chain ID does not match CHAIN_ID.');
       if (await call(() => provider.getCode(config.contractAddress)) === '0x') throw new Error('CONTRACT_ADDRESS has no deployed code on this network.');
     },
+    admin: () => call(() => contract.admin()),
+    encodeTransaction: (method, args) => contract.interface.encodeFunctionData(method, args),
     institution: (address) => call(() => contract.institutions(address)),
     certificate: (id) => call(() => contract.verifyCertificate(id)),
     studentIds: (address) => call(() => contract.getStudentCertificates(address)),

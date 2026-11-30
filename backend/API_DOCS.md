@@ -1,6 +1,6 @@
 # API Certificate Issuer
 
-Base URL mặc định: http://localhost:3000. Tiền tố /api. Input/output JSON, không yêu cầu đăng nhập. Backend chỉ đọc blockchain. POST verify là thao tác đọc, không phải giao dịch.
+Base URL mặc định: http://localhost:3000. Tiền tố /api. Input/output JSON. Các API đọc công khai; API chuẩn bị giao dịch ghi yêu cầu đăng nhập bằng ví. POST verify là thao tác đọc.
 
 ## Quy ước dữ liệu
 
@@ -108,4 +108,19 @@ certificateCount dạng chuỗi. latestBlock dạng number. RPC không phản h�
 | 503 | RPC_UNAVAILABLE | RPC không khả dụng, timeout hoặc hàng đợi đầy |
 | 500 | INTERNAL_ERROR | Lỗi ngoài dự kiến, không lộ stack hoặc URL |
 
-Ngoài các lỗi mở rộng INVALID_JSON, PAYLOAD_TOO_LARGE, NOT_FOUND, mã lỗi giữ đúng đặc tả. Không có endpoint đăng ký, verify tổ chức, phát hành hay thu hồi. Browser từ origin ngoài allowlist không nhận CORS permission; API vẫn công khai với các HTTP client.
+Ngoài các lỗi mở rộng INVALID_JSON, PAYLOAD_TOO_LARGE, NOT_FOUND, mã lỗi giữ đúng đặc tả. Các endpoint ghi được mô tả bên dưới. Browser từ origin ngoài allowlist không nhận CORS permission; API vẫn công khai với các HTTP client.
+
+## Đăng nhập và giao dịch ghi
+
+1. POST /api/auth/challenge với { "address": "0x..." }; ký chính xác trường message bằng personal_sign của ví. Challenge hết hạn sau 5 phút và chỉ dùng một lần.
+2. POST /api/auth/login với { "nonce": "...", "signature": "0x..." }; nhận token và roles. Gửi Authorization: Bearer <token> ở các API cần đăng nhập. GET /api/auth/me trả vai trò hiện tại; POST /api/auth/logout kết thúc phiên. Token có hạn 1 giờ.
+3. API ghi trả { "transaction": { "from", "to", "chainId", "data", "value" } }. Frontend yêu cầu đúng ví ký và gửi giao dịch, theo dõi receipt; HTTP 200 chỉ có nghĩa giao dịch đã được chuẩn bị, chưa được ghi lên blockchain. Quyền và trạng thái có thể thay đổi trước khi giao dịch được thực thi; contract là nơi quyết định cuối cùng.
+
+| Endpoint | Body | Quyền |
+|---|---|---|
+| POST /api/institution/register | { "name": "Tên trường" } | Ví đã đăng nhập, chưa đăng ký |
+| POST /api/institution/:address/verify | {} | ADMIN |
+| POST /api/certificate/issue | { "studentAddress": "0x...", "studentName": "A", "courseTitle": "AI", "expiryDays": 0 } | VERIFIED_INSTITUTION |
+| POST /api/certificate/:id/revoke | {} | ADMIN hoặc ví tổ chức cấp ban đầu |
+
+expiryDays là số nguyên 0–36500; 0 là không hết hạn. Tên có tối đa 256 byte UTF-8. Vai trò được đọc lại từ contract ở mỗi request: USER, ADMIN, INSTITUTION và VERIFIED_INSTITUTION. Session và challenge lưu trong bộ nhớ từng process, bị xóa khi khởi động lại; triển khai nhiều instance cần kho dùng chung và cơ chế giới hạn tập trung. Chỉ dùng HTTPS khi triển khai và bảo vệ bearer token. Hỗ trợ chữ ký ví EOA; ví smart contract (EIP-1271) chưa được hỗ trợ.

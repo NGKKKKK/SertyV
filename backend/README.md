@@ -1,6 +1,6 @@
-# Certificate Issuer - Backend API chỉ đọc
+# Certificate Issuer - Backend API
 
-Dịch vụ Express + Ethers v6 đọc contract CertificateIssuer. Có 4 endpoint dữ liệu và 1 endpoint health. Runtime không tạo Wallet/signer, không nhận private key, không gửi giao dịch và không dùng database. Frontend tự ký thao tác ghi qua MetaMask.
+Dịch vụ Express + Ethers v6 cung cấp API đọc, đăng nhập bằng chữ ký ví và chuẩn bị giao dịch ghi cho contract CertificateIssuer. Backend không giữ private key hoặc gửi giao dịch; frontend phải dùng đúng ví ký và gửi giao dịch, rồi chờ xác nhận trên chain.
 
 ## Cài đặt và chạy (PowerShell)
 
@@ -53,7 +53,7 @@ Import postman/CertificateIssuer.postman_collection.json vào Postman, đặt ba
 
 Có thể chạy cùng collection bằng npm run test:postman khi server đã chạy. Newman được cài trong devDependencies. Nếu có certificateId khác cần dùng: npm run test:postman -- --collection-var certificateId=2.
 
-Khi muốn nghiệm thu đầy đủ trên Sepolia, chủ dự án tạo dữ liệu bằng ví của mình qua frontend hoặc công cụ deploy riêng: một tổ chức verified và các chứng chỉ không hạn, còn hạn, thu hồi cho cùng sinh viên. API này không có chức năng tạo dữ liệu đó.
+Khi muốn nghiệm thu đầy đủ trên Sepolia, chủ dự án tạo dữ liệu bằng ví của mình qua frontend hoặc công cụ deploy riêng: một tổ chức verified và các chứng chỉ không hạn, còn hạn, thu hồi cho cùng sinh viên. Các API ghi trả giao dịch để ví người dùng ký và gửi.
 
 ## ABI và cấu trúc
 

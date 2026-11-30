@@ -36,7 +36,7 @@ describe('validation, security and failure handling', () => {
     const app = createApp({ config, web3: {}, logger: quiet });
     expect((await request(app).post('/api/certificate/verify').set('Content-Type', 'application/json').send('{').expect(400)).body.error.code).toBe('INVALID_JSON');
     expect((await request(app).post('/api/certificate/verify').send({ text: 'x'.repeat(11000) }).expect(413)).body.error.code).toBe('PAYLOAD_TOO_LARGE');
-    expect((await request(app).post('/api/certificate/issue').send({}).expect(404)).body.error.code).toBe('NOT_FOUND');
+    expect((await request(app).post('/api/unknown').send({}).expect(404)).body.error.code).toBe('NOT_FOUND');
   });
   it('rate limits by IP and ignores spoofed forwarding headers', async () => {
     const app = createApp({ config: { ...config, rateLimit: 1 }, web3: { health: async () => ({}) }, logger: quiet });

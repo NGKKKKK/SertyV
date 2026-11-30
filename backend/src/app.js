@@ -7,6 +7,8 @@ import institution from './routes/institution.js';
 import certificate from './routes/certificate.js';
 import student from './routes/student.js';
 import health from './routes/health.js';
+import { createAuth } from './auth.js';
+import writeRoutes from './routes/write.js';
 import { errorHandler } from './middleware/errorHandler.js';
 export function createApp({ config, web3, logger = console }) {
   const app = express();
@@ -20,10 +22,16 @@ export function createApp({ config, web3, logger = console }) {
     next();
   });
   app.use(helmet());
-  app.use(cors({ origin: config.origins, methods: ['GET', 'POST'], allowedHeaders: ['Content-Type'] }));
+  app.use(cors({ origin: config.origins, methods: ['GET', 'POST'], allowedHeaders: ['Content-Type', 'Authorization'] }));
   app.use('/api', rateLimit({ windowMs: 60000, limit: config.rateLimit, standardHeaders: 'draft-8', legacyHeaders: false, handler: (_req, res) => res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' } }) }));
   app.use(express.json({ limit: '10kb' }));
   const service = createService(web3);
+  const auth = createAuth(web3, config);
+  app.post('/api/auth/challenge', (req, res) => res.json(auth.challenge(req.body?.address)));
+  app.post('/api/auth/login', async (req, res) => res.json(await auth.login(req.body?.nonce, req.body?.signature)));
+  app.get('/api/auth/me', auth.requireSession, (req, res) => res.json(req.identity));
+  app.post('/api/auth/logout', auth.requireSession, (req, res) => { auth.logout(req.sessionKey); res.status(204).end(); });
+  app.use('/api', writeRoutes(auth, web3, config));
   app.use('/api/institution', institution(service));
   app.use('/api/certificate', certificate(service));
   app.use('/api/student', student(service));
