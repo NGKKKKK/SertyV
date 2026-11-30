@@ -8,8 +8,8 @@ export function loadConfig(env = process.env) {
     return n;
   };
   let url;
-  try { url = new URL(env.SEPOLIA_RPC_URL); } catch { throw new Error('SEPOLIA_RPC_URL must be an HTTP(S) URL.'); }
-  if (!['https:', 'http:'].includes(url.protocol)) throw new Error('SEPOLIA_RPC_URL must be an HTTP(S) URL.');
+  try { url = new URL(env.RPC_URL || env.SEPOLIA_RPC_URL); } catch { throw new Error('RPC_URL or SEPOLIA_RPC_URL must be an HTTP(S) URL.'); }
+  if (!['https:', 'http:'].includes(url.protocol)) throw new Error('RPC_URL or SEPOLIA_RPC_URL must be an HTTP(S) URL.');
   const contractAddress = env.CONTRACT_ADDRESS || '0x5855437E04893A5586Ab81e2129f0725d44E0201';
   if (!isAddress(contractAddress)) throw new Error('Invalid CONTRACT_ADDRESS.');
   const origins = (env.CORS_ORIGIN || 'http://localhost:5173').split(',').map(x => x.trim());

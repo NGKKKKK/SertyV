@@ -20,6 +20,7 @@
 .env
 .env.*
 !.env.example
+/.local-deployment.json
 
 # Hardhat coverage reports
 /coverage

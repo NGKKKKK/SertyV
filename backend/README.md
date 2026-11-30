@@ -19,12 +19,23 @@ Chỉ copy file mẫu khi chưa có .env; giữ lại cấu hình riêng nếu f
 
 .env.example dùng RPC Sepolia công khai của [PublicNode](https://ethereum.publicnode.com/) để thử nhanh. Có thể thay bằng RPC riêng trong .env; không commit hoặc chia sẻ URL chứa API key. Dịch vụ kiểm tra đúng chain ID và địa chỉ có mã contract trước khi mở cổng. RPC sai hoặc mất kết nối khi khởi động sẽ khiến tiến trình dừng với thông báo đã ẩn thông tin nhạy cảm.
 
+## Chạy local với Hardhat
+
+Chế độ này dùng ETH giả trên blockchain local, không cần faucet và không phát sinh phí thật. Mở ba terminal tại thư mục repo:
+
+1. Khởi chạy node local: `cd contracts` rồi `npm run node:local`. Giữ terminal này mở.
+2. Deploy contract: `cd contracts` rồi `npm run deploy:local`. Lệnh in địa chỉ admin và lưu địa chỉ contract vào file local bị gitignore.
+3. Khởi chạy backend: `cd backend` rồi `npm run start:local`. Lệnh dùng chain ID 31337 và contract local, không sửa `.env` Sepolia.
+4. Mở frontend tại http://localhost:5173. Khi gửi giao dịch, MetaMask sẽ yêu cầu thêm/chuyển sang mạng Hardhat Local (RPC `http://127.0.0.1:8545`, chain ID `31337`).
+
+Để đăng nhập làm admin, import tài khoản đầu tiên cùng private key do Hardhat in ra khi node khởi động. Chỉ dùng các tài khoản đó trên Hardhat local; không nhập hoặc dùng chúng trên Sepolia hay mainnet. Khi tắt node, blockchain local bị reset; deploy lại trước khi khởi chạy backend lần sau.
+
 ## Cấu hình
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | PORT | 3000 | Cổng HTTP |
-| SEPOLIA_RPC_URL | RPC công khai trong file mẫu | URL HTTP(S); có thể dùng RPC local khi test |
+| RPC_URL / SEPOLIA_RPC_URL | RPC công khai trong file mẫu | RPC_URL được ưu tiên; chế độ local tự đặt URL Hardhat |
 | CONTRACT_ADDRESS | 0x5855437E04893A5586Ab81e2129f0725d44E0201 | Contract trên Sepolia |
 | CHAIN_ID | 11155111 | Chain ID mong đợi; local Hardhat dùng 31337 |
 | CORS_ORIGIN | http://localhost:5173 | Một hoặc nhiều origin chính xác, ngăn bằng dấu phẩy |
