@@ -124,3 +124,34 @@ Ngoài các lỗi mở rộng INVALID_JSON, PAYLOAD_TOO_LARGE, NOT_FOUND, mã l�
 | POST /api/certificate/:id/revoke | {} | ADMIN hoặc ví tổ chức cấp ban đầu |
 
 expiryDays là số nguyên 0–36500; 0 là không hết hạn. Tên có tối đa 256 byte UTF-8. Vai trò được đọc lại từ contract ở mỗi request: USER, ADMIN, INSTITUTION và VERIFIED_INSTITUTION. Session và challenge lưu trong bộ nhớ từng process, bị xóa khi khởi động lại; triển khai nhiều instance cần kho dùng chung và cơ chế giới hạn tập trung. Chỉ dùng HTTPS khi triển khai và bảo vệ bearer token. Hỗ trợ chữ ký ví EOA; ví smart contract (EIP-1271) chưa được hỗ trợ.
+
+## Thông báo theo ví
+
+Các endpoint yêu cầu Authorization: Bearer <token> của ví đã đăng nhập. Backend chỉ trả thông báo của ví đó. Thông báo được lấy từ sự kiện của contract sau khi giao dịch được ghi vào block, kể cả khi giao dịch không đi qua backend. API không gửi push; frontend gọi định kỳ GET để cập nhật chuông và dùng unreadCount làm số thông báo chưa đọc.
+
+### GET /api/notifications?offset=0&limit=50
+
+Trả về { notifications: [{ id, type, blockNumber, transactionHash, data, isRead }], unreadCount, total, offset, limit, syncing, indexedThroughBlock, latestBlock }. Danh sách mới nhất trước; offset/limit theo quy tắc phân trang hiện có (limit 1–100). Khi syncing=true, kết quả và số chưa đọc chỉ bao gồm phần lịch sử đã đồng bộ; gọi lại để tiếp tục đồng bộ.
+
+| type | Người nhận | Ý nghĩa | data |
+|---|---|---|---|
+| INSTITUTION_REGISTERED | Ví tổ chức | Đã đăng ký, chờ admin xác minh | institutionAddress, name |
+| INSTITUTION_VERIFICATION_REQUESTED | Admin contract | Có tổ chức đăng ký cần xem xét | institutionAddress, name |
+| INSTITUTION_VERIFIED | Ví tổ chức | Admin đã xác minh | institutionAddress |
+| CERTIFICATE_ISSUED | Ví sinh viên | Được cấp chứng chỉ | certificateId, studentAddress, issuerAddress |
+
+Đây là lịch sử sự kiện; thông báo đăng ký không tự biến mất khi tổ chức đã xác minh. Tra cứu tổ chức nếu cần trạng thái hiện tại. certificateId là chuỗi, frontend có thể dùng GET /api/certificate/:id để xem chi tiết.
+
+### POST /api/notifications/:id/read
+
+Đánh dấu một thông báo của chính ví đang đăng nhập là đã đọc; trả 204. ID phải được URL-encode. ID không tồn tại hoặc thuộc ví khác trả 404.
+
+### POST /api/notifications/read-all
+
+Đánh dấu tất cả thông báo đã được đồng bộ của ví hiện tại là đã đọc; trả 204. Đợi syncing=false trước nếu muốn bao gồm toàn bộ lịch sử.
+
+### Cấu hình và giới hạn
+
+Trạng thái đọc và chỉ mục sự kiện được lưu trong SQLite tại backend/data/notifications.sqlite, được gitignore. NOTIFICATION_DB_PATH có thể chọn đường dẫn khác; cần lưu file trên ổ bền vững và sao lưu cùng dữ liệu triển khai. Chạy một instance backend ghi vào file; nhiều instance cần cơ sở dữ liệu dùng chung và thiết kế đồng bộ phù hợp. Node 22.13 hỗ trợ node:sqlite ở trạng thái experimental và có thể in cảnh báo.
+
+Mặc định backend tìm block triển khai bằng RPC lịch sử; nếu RPC không hỗ trợ truy vấn lịch sử, đặt NOTIFICATION_START_BLOCK bằng số block triển khai hoặc sớm hơn. Mỗi lần GET đồng bộ tối đa 20.000 block; giữ polling khi syncing=true. Sự kiện chưa final vẫn có thể bị reorg. Khi phát hiện block đã index thay đổi hoặc blockchain local bị reset, chỉ mục và trạng thái đọc của contract đó được dựng lại.

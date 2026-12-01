@@ -85,3 +85,7 @@ Không cache trạng thái; phản hồi có Cache-Control: no-store. Rate limit
 Log gồm method, mẫu đường dẫn, HTTP status và thời gian xử lý. Không ghi query string, RPC URL, body hoặc stack. Timestamp dựa vào blockchain; trạng thái có thể chậm vài giây so với đồng hồ thật. API phân trang ở phía server sau khi nhận toàn bộ danh sách ID từ contract; contract hiện chưa có hàm phân trang on-chain nên lịch sử cực lớn vẫn bị giới hạn bởi RPC.
 
 Deploy Railway/Render và frontend nằm ngoài phạm vi backend Phase 3. Chi tiết response và lỗi: [API_DOCS.md](API_DOCS.md).
+
+## Thông báo
+
+API thông báo theo ví dùng sự kiện on-chain và SQLite để lưu trạng thái đọc. Giao diện chuông cần tích hợp polling và các endpoint trong [API_DOCS.md](API_DOCS.md#thông-báo-theo-ví). NOTIFICATION_START_BLOCK và NOTIFICATION_DB_PATH là cấu hình tùy chọn; xem tài liệu để biết cách vận hành và giới hạn khi chạy nhiều instance.

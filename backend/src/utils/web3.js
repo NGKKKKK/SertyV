@@ -42,6 +42,21 @@ export function createWeb3(config) {
       if (network.chainId !== BigInt(config.chainId)) throw new Error('RPC chain ID does not match CHAIN_ID.');
       if (await call(() => provider.getCode(config.contractAddress)) === '0x') throw new Error('CONTRACT_ADDRESS has no deployed code on this network.');
     },
+    async notificationDeploymentBlock(head) {
+      let low = 0, high = head;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        const code = await call(() => provider.getCode(config.contractAddress, mid));
+        if (code === '0x') low = mid + 1; else high = mid;
+      }
+      return low;
+    },
+    notificationHead: () => call(() => provider.getBlockNumber()),
+    notificationBlock: (number) => call(() => provider.getBlock(number)),
+    notificationEvents: (from, to) => call(() => provider.getLogs({ address: config.contractAddress, fromBlock: from, toBlock: to, topics: [[contract.interface.getEvent('InstitutionRegistered').topicHash, contract.interface.getEvent('InstitutionVerified').topicHash, contract.interface.getEvent('CertificateIssued').topicHash]] })).then(logs => logs.map(log => {
+      const parsed = contract.interface.parseLog(log);
+      return { name: parsed.name, args: Array.from(parsed.args, value => typeof value === 'bigint' ? value.toString() : value), blockNumber: log.blockNumber, blockHash: log.blockHash, transactionHash: log.transactionHash, logIndex: log.index };
+    })),
     admin: () => call(() => contract.admin()),
     encodeTransaction: (method, args) => contract.interface.encodeFunctionData(method, args),
     institution: (address) => call(() => contract.institutions(address)),
