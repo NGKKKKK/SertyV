@@ -3,10 +3,11 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { getAddress } from 'ethers';
 import { ApiError } from './errors.js';
+import { deploymentScope } from './deploymentScope.js';
 
-export function createNotifications(web3, config) {
+export function createNotifications(web3, config, emailAccounts) {
   let db, syncing;
-  const scope = config.chainId + ':' + config.contractAddress.toLowerCase();
+  const scope = deploymentScope(config);
   function database() {
     if (db) return db;
     const file = config.notificationDbPath || resolve('data/notifications.sqlite');
@@ -53,9 +54,25 @@ export function createNotifications(web3, config) {
               add(admin, 'INSTITUTION_VERIFICATION_REQUESTED', { institutionAddress, name });
             } else if (e.name === 'InstitutionVerified') {
               add(e.args[0], 'INSTITUTION_VERIFIED', { institutionAddress: e.args[0] });
+            } else if (e.name === 'InstitutionVerificationRevoked') {
+              add(admin, 'INSTITUTION_VERIFICATION_REVOKED', { institutionAddress: e.args[0] });
             } else if (e.name === 'CertificateIssued') {
               const [certificateId, studentAddress, issuerAddress] = e.args;
               add(studentAddress, 'CERTIFICATE_ISSUED', { certificateId, studentAddress, issuerAddress });
+              add(issuerAddress, 'CERTIFICATE_ISSUED_BY_YOU', {
+                certificateId,
+                issuerAddress,
+                recipientType: 'wallet',
+                studentAddress,
+              });
+            } else if (e.name === 'CertificateIssuedToUserId') {
+              const [certificateId, , issuerAddress] = e.args;
+              add(issuerAddress, 'CERTIFICATE_ISSUED_BY_YOU', {
+                certificateId,
+                issuerAddress,
+                recipientType: 'email',
+                userId: emailAccounts?.certificateRecipientUserId(certificateId, issuerAddress) || null,
+              });
             }
           }
           store.prepare('INSERT INTO notification_cursor(scope,block_number,block_hash) VALUES (?,?,?) ON CONFLICT(scope) DO UPDATE SET block_number=excluded.block_number, block_hash=excluded.block_hash').run(scope, to, block.hash);
@@ -72,7 +89,110 @@ export function createNotifications(web3, config) {
     const unreadCount = Number(store.prepare('SELECT count(*) AS n FROM notifications WHERE scope=? AND recipient=? AND is_read=0').get(scope, recipient).n);
     const total = Number(store.prepare('SELECT count(*) AS n FROM notifications WHERE scope=? AND recipient=?').get(scope, recipient).n);
     const rows = store.prepare('SELECT id,type,block_number,transaction_hash,payload,is_read FROM notifications WHERE scope=? AND recipient=? ORDER BY block_number DESC, log_index DESC, id DESC LIMIT ? OFFSET ?').all(scope, recipient, limit, offset);
-    return { notifications: rows.map(row => ({ id: row.id, type: row.type, blockNumber: row.block_number, transactionHash: row.transaction_hash, data: JSON.parse(row.payload), isRead: Boolean(row.is_read) })), unreadCount, total, offset, limit, ...progress };
+    const issuerNameRequests = new Map();
+    const institutionNameRequests = new Map();
+    const notifications = await Promise.all(rows.map(async row => {
+      const data = JSON.parse(row.payload);
+      if (row.type === 'CERTIFICATE_ISSUED' && data.issuerAddress && !data.issuerName) {
+        const key = data.issuerAddress.toLowerCase();
+        if (!issuerNameRequests.has(key)) {
+          issuerNameRequests.set(key, web3.institution(data.issuerAddress).then(institution => (
+            institution.dateRegistered === 0n ? null : institution.name || null
+          )));
+        }
+        data.issuerName = await issuerNameRequests.get(key);
+        if (data.issuerName) {
+          store.prepare('UPDATE notifications SET payload=? WHERE scope=? AND recipient=? AND id=?')
+            .run(JSON.stringify(data), scope, recipient, row.id);
+        }
+      }
+      if (row.type === 'INSTITUTION_VERIFICATION_REVOKED' && data.institutionAddress && !data.institutionName) {
+        const key = data.institutionAddress.toLowerCase();
+        if (!institutionNameRequests.has(key)) {
+          institutionNameRequests.set(key, web3.institution(data.institutionAddress).then(institution => (
+            institution.dateRegistered === 0n ? null : institution.name || null
+          )));
+        }
+        data.institutionName = await institutionNameRequests.get(key);
+        if (data.institutionName) {
+          store.prepare('UPDATE notifications SET payload=? WHERE scope=? AND recipient=? AND id=?')
+            .run(JSON.stringify(data), scope, recipient, row.id);
+        }
+      }
+      if (row.type === 'CERTIFICATE_ISSUED_BY_YOU' && data.recipientType === 'email' && !data.userId) {
+        data.userId = emailAccounts?.certificateRecipientUserId(data.certificateId, data.issuerAddress) || null;
+      }
+      return { id: row.id, type: row.type, blockNumber: row.block_number, transactionHash: row.transaction_hash, data, isRead: Boolean(row.is_read) };
+    }));
+    return {
+      notifications,
+      unreadCount,
+      total,
+      offset,
+      limit,
+      ...progress,
+    };
+  }
+  async function issuedBy(wallet, offset, limit, recipientFilter) {
+    const progress = await sync(), store = database(), issuer = wallet.toLowerCase();
+    const select = `SELECT id,block_number,transaction_hash,payload FROM notifications
+      WHERE scope=? AND recipient=? AND type='CERTIFICATE_ISSUED_BY_YOU'
+      ORDER BY block_number DESC, log_index DESC, id DESC`;
+    const allRows = recipientFilter ? store.prepare(select).all(scope, issuer) : null;
+    const filteredRows = allRows?.filter(row => {
+      const data = JSON.parse(row.payload);
+      if (data.recipientType === 'email' && !data.userId) {
+        data.userId = emailAccounts?.certificateRecipientUserId(data.certificateId, wallet) || null;
+      }
+      return recipientFilter.type === 'wallet'
+        ? data.recipientType === 'wallet' && data.studentAddress?.toLowerCase() === recipientFilter.value.toLowerCase()
+        : data.recipientType === 'email' && data.userId === recipientFilter.value;
+    });
+    const total = recipientFilter
+      ? filteredRows.length
+      : Number(store.prepare(`SELECT count(*) AS n FROM notifications
+        WHERE scope=? AND recipient=? AND type='CERTIFICATE_ISSUED_BY_YOU'`).get(scope, issuer).n);
+    const rows = recipientFilter
+      ? filteredRows.slice(offset, offset + limit)
+      : store.prepare(`${select} LIMIT ? OFFSET ?`).all(scope, issuer, limit, offset);
+    return {
+      issuances: rows.map(row => ({
+        id: row.id,
+        blockNumber: row.block_number,
+        transactionHash: row.transaction_hash,
+        data: (() => {
+          const data = JSON.parse(row.payload);
+          if (data.recipientType === 'email' && !data.userId) {
+            data.userId = emailAccounts?.certificateRecipientUserId(data.certificateId, wallet) || null;
+          }
+          return data;
+        })(),
+      })),
+      total,
+      offset,
+      limit,
+      ...progress,
+    };
+  }
+  async function institutionHistory() {
+    const progress = await sync();
+    const rows = database().prepare(`SELECT type,payload FROM notifications
+      WHERE scope = ? AND type IN ('INSTITUTION_REGISTERED','INSTITUTION_VERIFIED')
+      ORDER BY block_number,log_index`).all(scope);
+    const registrations = new Map();
+    const verifiedAddresses = new Set();
+    for (const row of rows) {
+      const payload = JSON.parse(row.payload);
+      if (row.type === 'INSTITUTION_REGISTERED') {
+        registrations.set(payload.institutionAddress.toLowerCase(), {
+          address: payload.institutionAddress,
+          name: payload.name,
+        });
+      } else {
+        verifiedAddresses.add(payload.institutionAddress.toLowerCase());
+      }
+    }
+    return { registrations: [...registrations.values()], verifiedAddresses: [...verifiedAddresses], ...progress };
   }
   function markRead(wallet, id) {
     if (typeof id !== 'string' || id.length > 160) throw new ApiError(400, 'INVALID_NOTIFICATION_ID', 'Invalid notification ID.');
@@ -80,5 +200,11 @@ export function createNotifications(web3, config) {
     if (!result.changes) throw new ApiError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found.');
   }
   function markAllRead(wallet) { database().prepare('UPDATE notifications SET is_read=1 WHERE scope=? AND recipient=? AND is_read=0').run(scope, wallet.toLowerCase()); }
-  return { list, markRead, markAllRead };
+  function close() {
+    if (db) {
+      db.close();
+      db = null;
+    }
+  }
+  return { list, issuedBy, institutionHistory, markRead, markAllRead, close };
 }

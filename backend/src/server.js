@@ -6,11 +6,12 @@ try {
   const config = loadConfig();
   web3 = createWeb3(config);
   await web3.initialize();
-  const server = createApp({ config, web3 }).listen(config.port, () => console.info('Certificate read API listening on port ' + config.port));
-  server.on('error', () => { console.error('HTTP server could not start. Check PORT.'); web3.close(); process.exitCode = 1; });
+  const app = createApp({ config, web3 });
+  const server = app.listen(config.port, () => console.info('Certificate read API listening on port ' + config.port));
+  server.on('error', () => { console.error('HTTP server could not start. Check PORT.'); app.locals.close(); web3.close(); process.exitCode = 1; });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => {
-    server.close(() => { web3.close(); process.exit(0); });
-    setTimeout(() => { web3.close(); process.exit(1); }, 5000).unref();
+    server.close(() => { app.locals.close(); web3.close(); process.exit(0); });
+    setTimeout(() => { app.locals.close(); web3.close(); process.exit(1); }, 5000).unref();
   });
 } catch (error) {
   // Never print the original RPC error, URL, stack or credentials.

@@ -1,6 +1,6 @@
 # API Certificate Issuer
 
-Base URL mặc định: http://localhost:3000. Tiền tố /api. Input/output JSON. Các API đọc công khai; API chuẩn bị giao dịch ghi yêu cầu đăng nhập bằng ví. POST verify là thao tác đọc.
+Base URL mặc định: http://localhost:3000. Tiền tố /api. Input/output JSON. Các API đọc chứng chỉ thường công khai; API tạo phiên email demo chỉ xem và API chuẩn bị giao dịch ghi yêu cầu đúng loại đăng nhập. POST verify là thao tác đọc.
 
 ## Quy ước dữ liệu
 
@@ -77,6 +77,14 @@ Query offset mặc định 0, số nguyên không âm an toàn. limit mặc đ�
 
 Mỗi phần tử certificates có cùng schema GET certificate. Sắp theo ID tăng dần. total tính cả lịch sử hết hạn/thu hồi, không chỉ trang hiện tại. Ví chưa có chứng chỉ hoặc offset vượt cuối danh sách vẫn trả 200, certificates rỗng. Tối đa 10 worker đọc chứng chỉ; thêm giới hạn RPC dùng chung cho mọi request. Khi một lần đọc lỗi, trả lỗi cho toàn bộ request, không trả danh sách thiếu âm thầm.
 
+## GET /api/account/wallet-certificates?offset=0&limit=10
+
+Yêu cầu bearer token đăng nhập bằng ví. Backend chỉ trả lịch sử chứng chỉ thuộc ví trong phiên, không nhận địa chỉ ví từ client. Query dùng cùng quy tắc phân trang như `/api/student/:address/certificates`.
+
+## GET /api/account/issued-certificates?recipient=0x…%20or%20SV-…&offset=0&limit=10
+
+Yêu cầu bearer token của ví tổ chức đã đăng ký. Backend chỉ trả chứng chỉ do địa chỉ ví trong phiên phát hành, gồm cả chứng chỉ cấp cho ví và ID email. Có thể truyền `recipient` để lọc chính xác theo địa chỉ ví `0x` hoặc ID `SV-` của người nhận; giá trị sai cú pháp trả `400 INVALID_RECIPIENT`. Danh sách sắp theo giao dịch mới nhất trước, hỗ trợ phân trang và trả trường `syncing` khi lịch sử sự kiện blockchain chưa được đồng bộ hết. Metadata của chứng chỉ ID email chỉ được đọc từ SQLite triển khai và được kiểm tra với commitment trên chain.
+
 ## GET /api/health
 
 200:
@@ -99,12 +107,25 @@ certificateCount dạng chuỗi. latestBlock dạng number. RPC không phản h�
 | 400 | INVALID_CERTIFICATE_ID | ID thiếu, sai hoặc vượt uint256 |
 | 400 | INVALID_HASH | Hash sai cú pháp |
 | 400 | INVALID_PAGINATION | offset/limit sai |
+| 400 | INVALID_EMAIL / INVALID_PASSWORD / INVALID_USER_ID / INVALID_ORGANIZATION_TYPE | Input email, mật khẩu, ID hoặc loại tổ chức không hợp lệ |
+| 400 | INVALID_TRANSACTION_HASH / INVALID_DRAFT | Dữ liệu xác nhận giao dịch không hợp lệ |
 | 400 | INVALID_JSON | JSON không parse được |
 | 404 | INSTITUTION_NOT_FOUND | Ví chưa đăng ký tổ chức |
-| 404 | CERTIFICATE_NOT_FOUND | ID chưa được cấp |
+| 404 | USER_NOT_FOUND | ID email chưa đăng ký |
+| 404 | CERTIFICATE_DRAFT_NOT_FOUND | Bản nháp không thuộc tổ chức đang đăng nhập |
+| 404 | CERTIFICATE_NOT_FOUND | ID chứng chỉ không tồn tại hoặc là chứng chỉ ID email được ẩn khỏi tra cứu công khai |
+| 403 | FORBIDDEN | Ví đăng nhập không có vai trò cần thiết |
+| 410 | CERTIFICATE_DRAFT_EXPIRED | Bản nháp cấp chứng chỉ quá 24 giờ |
+| 401 | UNAUTHORIZED | Thiếu/sai loại bearer session |
 | 404 | NOT_FOUND | Endpoint không có trong API |
+| 401 | INVALID_EMAIL_LOGIN | Email hoặc mật khẩu không chính xác |
+| 409 | EMAIL_ALREADY_REGISTERED | Email đã có tài khoản |
+| 409 | ALREADY_VERIFIED / NOT_VERIFIED / INSTITUTION_NOT_REGISTERED | Trạng thái tổ chức không cho phép thao tác |
+| 409 | CERTIFICATE_METADATA_INTEGRITY_FAILED | Metadata trong SQLite không khớp commitment trên chain |
+| 400 | CERTIFICATE_EVENT_MISMATCH | Receipt không chứa event khớp với bản nháp |
+| 400 | TRANSACTION_NOT_CONFIRMED | Giao dịch chưa thành công hoặc chưa được xác nhận |
 | 413 | PAYLOAD_TOO_LARGE | Body quá 10 KB |
-| 429 | RATE_LIMITED | Quá request/phút/IP; xem Retry-After và RateLimit headers |
+| 429 | RATE_LIMITED | Quá request/phút/IP |
 | 503 | RPC_UNAVAILABLE | RPC không khả dụng, timeout hoặc hàng đợi đầy |
 | 500 | INTERNAL_ERROR | Lỗi ngoài dự kiến, không lộ stack hoặc URL |
 
@@ -119,15 +140,43 @@ Ngoài các lỗi mở rộng INVALID_JSON, PAYLOAD_TOO_LARGE, NOT_FOUND, mã l�
 | Endpoint | Body | Quyền |
 |---|---|---|
 | POST /api/institution/register | { "name": "Tên trường" } | Ví đã đăng nhập, chưa đăng ký |
+| POST /api/institution/profile | { "contactEmail": "contact@example.com", "organizationType": "educational" } | Ví đã đăng ký tổ chức |
 | POST /api/institution/:address/verify | {} | ADMIN |
+| POST /api/institution/:address/revoke-verification | {} | ADMIN |
 | POST /api/certificate/issue | { "studentAddress": "0x...", "studentName": "A", "courseTitle": "AI", "expiryDays": 0 } | VERIFIED_INSTITUTION |
 | POST /api/certificate/:id/revoke | {} | ADMIN hoặc ví tổ chức cấp ban đầu |
 
 expiryDays là số nguyên 0–36500; 0 là không hết hạn. Tên có tối đa 256 byte UTF-8. Vai trò được đọc lại từ contract ở mỗi request: USER, ADMIN, INSTITUTION và VERIFIED_INSTITUTION. Session và challenge lưu trong bộ nhớ từng process, bị xóa khi khởi động lại; triển khai nhiều instance cần kho dùng chung và cơ chế giới hạn tập trung. Chỉ dùng HTTPS khi triển khai và bảo vệ bearer token. Hỗ trợ chữ ký ví EOA; ví smart contract (EIP-1271) chưa được hỗ trợ.
 
-## Thông báo theo ví
+### Màn hình admin
 
-Các endpoint yêu cầu Authorization: Bearer <token> của ví đã đăng nhập. Backend chỉ trả thông báo của ví đó. Thông báo được lấy từ sự kiện của contract sau khi giao dịch được ghi vào block, kể cả khi giao dịch không đi qua backend. API không gửi push; frontend gọi định kỳ GET để cập nhật chuông và dùng unreadCount làm số thông báo chưa đọc.
+POST `/api/institution/profile` yêu cầu phiên ví của chính tổ chức đã đăng ký on-chain. Body gồm email liên hệ và một trong các loại `educational`, `training_center`, `company`, `public_organization`, `other`; tên và địa chỉ ví được lấy từ phiên/contract, không tin dữ liệu do client gửi. Thông tin được lưu riêng trong `ORGANIZATION_DB_PATH`, không ghi email hoặc loại tổ chức lên blockchain và không xuất hiện trong API tra cứu công khai.
+
+GET `/api/admin/institutions` yêu cầu bearer token ví có vai trò `ADMIN`, trả `{ pending, verified, syncing, indexedThroughBlock, latestBlock }`. Mỗi tổ chức gồm `address`, `name`, `isVerified`, `dateRegistered`, `dateRegisteredISO` và metadata riêng tư `contactEmail`, `organizationType` (null nếu tổ chức đăng ký trước khi có hồ sơ). Các trường metadata chỉ được trả bởi endpoint admin. `pending` chỉ có yêu cầu đăng ký chưa từng được xác minh; `verified` chỉ có tổ chức hiện đang được xác minh. Tổ chức đã bị gỡ quyền sẽ không xuất hiện trong hai danh sách. Khi `syncing=true`, danh sách có thể chưa đủ và sẽ được cập nhật khi frontend polling tiếp tục.
+
+Admin xác minh hoặc gỡ quyền bằng các endpoint POST trong bảng trên. Chúng chỉ chuẩn bị transaction; ví admin phải ký và gửi transaction để thay đổi trạng thái on-chain. Gỡ quyền ngăn tổ chức phát hành chứng chỉ mới nhưng không vô hiệu hóa chứng chỉ đã cấp.
+
+## Tài khoản email chỉ xem
+
+Tài khoản email demo không cần ví, có vai trò `USER` và không thể gọi API ghi. Email phải đúng định dạng nhưng không được xác minh và có thể không tồn tại. Mật khẩu từ 12–128 ký tự được băm bằng scrypt. Đây không phải luồng phù hợp cho tài khoản hoặc dữ liệu thực tế.
+
+- POST `/api/auth/email/register` với `{ "email": "...", "password": "..." }`; trả `{ token, expiresAt, user: { authType, userId, email, roles } }`.
+- POST `/api/auth/email/login` với `{ "email": "...", "password": "..." }`; trả cùng cấu trúc phiên như đăng ký.
+- GET `/api/auth/email/me`, POST `/api/auth/email/logout`, GET `/api/account/certificates` và các endpoint thông báo tài khoản yêu cầu bearer token email. Token ví và token email không thay thế cho nhau. Ví đăng nhập xem chứng chỉ của chính mình qua GET `/api/account/wallet-certificates`.
+
+ID dạng `SV-` cộng 20 ký tự hex ngẫu nhiên, không được tạo từ email. Tài khoản legacy chưa có mật khẩu có thể đăng ký lại bằng cùng email để tạo ID mới; chứng chỉ và metadata cũ được giữ nguyên dưới ID cũ nhưng không tự chuyển sang tài khoản mới.
+
+Để cấp chứng chỉ cho ID email, tổ chức đã xác minh dùng POST `/api/certificate/issue-by-user-id` với `{ "userId": "SV-...", "studentName": "...", "courseTitle": "...", "expiryDays": 0 }`. Backend chỉ trả transaction đã chuẩn bị và `draftId`. Sau khi ví tổ chức gửi và xác nhận transaction, frontend phải POST `/api/certificate/issue-by-user-id/confirm` với `{ "draftId": "...", "transactionHash": "0x..." }`; backend xác minh event và transaction on-chain rồi mới liên kết metadata vào SQLite. Việc này ngăn ID nhập nhầm hoặc transaction thất bại tạo hồ sơ chứng chỉ.
+
+Luồng ID email chỉ ghi commitment đã salt và dữ liệu trạng thái cần thiết lên contract; email, ID, tên sinh viên và khóa học lưu trong `ACCOUNT_DB_PATH`. Hai salt trả về trong dữ liệu chứng chỉ của chính tài khoản để chủ tài khoản có thể tự đối chiếu commitment. GET `/api/certificate/:id` và POST `/api/certificate/verify` không trả thông tin của loại chứng chỉ này; chủ tài khoản đọc qua `/api/account/certificates`. Admin hoặc issuer vẫn thu hồi bằng API ví hiện có. Địa chỉ issuer, block, hạn dùng, ID chứng chỉ và commitment vẫn công khai; commitment không làm ẩn toàn bộ hoạt động blockchain. Luồng cấp chứng chỉ cũ theo địa chỉ ví vẫn ghi tên/khóa học lên chain như trước. Contract không upgrade được: phải deploy contract mới, và dữ liệu đã có trên chain cũ không thể xóa.
+
+## Thông báo
+
+API không gửi push; frontend polling để cập nhật chuông và unreadCount. Thông báo theo ví lấy từ sự kiện contract sau khi giao dịch được ghi vào block, kể cả khi giao dịch không đi qua backend.
+
+### Thông báo ví
+
+Các endpoint bên dưới yêu cầu bearer token của ví; backend chỉ trả thông báo của ví đó.
 
 ### GET /api/notifications?offset=0&limit=50
 
@@ -138,9 +187,12 @@ Trả về { notifications: [{ id, type, blockNumber, transactionHash, data, isR
 | INSTITUTION_REGISTERED | Ví tổ chức | Đã đăng ký, chờ admin xác minh | institutionAddress, name |
 | INSTITUTION_VERIFICATION_REQUESTED | Admin contract | Có tổ chức đăng ký cần xem xét | institutionAddress, name |
 | INSTITUTION_VERIFIED | Ví tổ chức | Admin đã xác minh | institutionAddress |
-| CERTIFICATE_ISSUED | Ví sinh viên | Được cấp chứng chỉ | certificateId, studentAddress, issuerAddress |
+| CERTIFICATE_ISSUED | Ví sinh viên | Được cấp chứng chỉ | certificateId, studentAddress, issuerAddress, issuerName |
+| CERTIFICATE_ISSUED_BY_YOU | Ví tổ chức cấp | Chứng chỉ đã được cấp | certificateId, issuerAddress, recipientType và studentAddress (ví) hoặc userId (ID email) |
 
 Đây là lịch sử sự kiện; thông báo đăng ký không tự biến mất khi tổ chức đã xác minh. Tra cứu tổ chức nếu cần trạng thái hiện tại. certificateId là chuỗi, frontend có thể dùng GET /api/certificate/:id để xem chi tiết.
+
+Thông báo của tổ chức được tạo từ event on-chain sau khi giao dịch thành công. Với chứng chỉ ID email, userId lấy từ metadata riêng và chỉ trả về cho ví issuer.
 
 ### POST /api/notifications/:id/read
 
@@ -149,6 +201,14 @@ Trả về { notifications: [{ id, type, blockNumber, transactionHash, data, isR
 ### POST /api/notifications/read-all
 
 Đánh dấu tất cả thông báo đã được đồng bộ của ví hiện tại là đã đọc; trả 204. Đợi syncing=false trước nếu muốn bao gồm toàn bộ lịch sử.
+
+### Thông báo tài khoản email
+
+Email account nhận thông báo `CERTIFICATE_ISSUED` khi issuer xác nhận giao dịch cấp chứng chỉ cho ID của tài khoản. Dữ liệu thông báo được lấy từ metadata riêng tư trong `ACCOUNT_DB_PATH`, chỉ truy cập bằng bearer token email. Trạng thái đã đọc cũng lưu trong SQLite tài khoản.
+
+- GET `/api/account/notifications?offset=0&limit=50`: trả cùng cấu trúc phân trang cơ bản; notification có `id`, `type`, `transactionHash`, `data`, `isRead` và `createdAt`. Chứng chỉ riêng tư chỉ mở được bởi tài khoản sở hữu.
+- POST `/api/account/notifications/:id/read`: đánh dấu thông báo chứng chỉ của tài khoản hiện tại đã đọc; ID không thuộc tài khoản trả 404.
+- POST `/api/account/notifications/read-all`: đánh dấu mọi thông báo chứng chỉ hiện có của tài khoản đã đọc.
 
 ### Cấu hình và giới hạn
 
