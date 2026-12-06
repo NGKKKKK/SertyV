@@ -278,6 +278,54 @@ describe("CertificateIssuer", function () {
     });
   });
 
+  describe("issueCertificateToUserId", function () {
+    beforeEach(async function () {
+      await registerAndVerify(schoolA, "School A");
+    });
+
+    it("stores only opaque commitments for an email user", async function () {
+      const userIdCommitment = keccak256("0x1234");
+      const certificateHash = keccak256("0xabcd");
+      await expect(
+        contract.connect(schoolA).issueCertificateToUserId(userIdCommitment, certificateHash, 30),
+      )
+        .to.emit(contract, "CertificateIssuedToUserId")
+        .withArgs(1n, userIdCommitment, schoolA.address, certificateHash);
+
+      const [cert, isCurrentlyValid] = await contract.verifyCertificate(1);
+      expect(cert.studentName).to.equal("");
+      expect(cert.studentAddress).to.equal(ethers.ZeroAddress);
+      expect(cert.courseTitle).to.equal("");
+      expect(cert.issuerAddress).to.equal(schoolA.address);
+      expect(cert.certificateHash).to.equal(certificateHash);
+      expect(await contract.isUserIdCertificate(1)).to.equal(true);
+      expect(await contract.getUserIdCommitment(1)).to.equal(userIdCommitment);
+      expect(isCurrentlyValid).to.equal(true);
+    });
+
+    it("requires a verified issuer and non-zero commitments", async function () {
+      await expect(
+        contract.connect(stranger).issueCertificateToUserId(keccak256("0x12"), keccak256("0x34"), 0),
+      ).to.be.revertedWithCustomError(contract, "NotVerifiedInstitution");
+      await expect(
+        contract.connect(schoolA).issueCertificateToUserId(ethers.ZeroHash, keccak256("0x34"), 0),
+      ).to.be.revertedWithCustomError(contract, "InvalidCommitment");
+      await expect(
+        contract.connect(schoolA).issueCertificateToUserId(keccak256("0x12"), ethers.ZeroHash, 0),
+      ).to.be.revertedWithCustomError(contract, "InvalidCommitment");
+    });
+
+    it("allows the issuing institution or admin to revoke it", async function () {
+      await contract.connect(schoolA).issueCertificateToUserId(keccak256("0x12"), keccak256("0x34"), 0);
+      await expect(contract.connect(stranger).revokeCertificate(1))
+        .to.be.revertedWithCustomError(contract, "NotAuthorizedToRevoke");
+      await contract.connect(schoolA).revokeCertificate(1);
+      const [cert, isCurrentlyValid] = await contract.verifyCertificate(1);
+      expect(cert.isValid).to.equal(false);
+      expect(isCurrentlyValid).to.equal(false);
+    });
+  });
+
   // ============================================================
   describe("Chống cấp trùng (Quy tắc 3)", function () {
     beforeEach(async function () {

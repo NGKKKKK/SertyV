@@ -4,6 +4,14 @@ export function address(value) {
   if (typeof value !== 'string' || !isAddress(value)) throw new ApiError(400, 'INVALID_ADDRESS', 'A valid Ethereum address is required.');
   return getAddress(value);
 }
+export function recipientIdentifier(value) {
+  if (value === undefined) return null;
+  if (typeof value !== 'string') throw new ApiError(400, 'INVALID_RECIPIENT', 'recipient must be a wallet address or user ID.');
+  const identifier = value.trim();
+  if (/^0x[0-9a-fA-F]{40}$/.test(identifier)) return { type: 'wallet', value: getAddress(identifier) };
+  if (/^SV-[0-9a-fA-F]{20}$/i.test(identifier)) return { type: 'email', value: identifier.toUpperCase() };
+  throw new ApiError(400, 'INVALID_RECIPIENT', 'recipient must be a wallet address or an SV- user ID.');
+}
 export function certificateId(value) {
   // JSON numbers must be safe integers; send large uint256 identifiers as strings.
   if (typeof value === 'number' && !Number.isSafeInteger(value)) value = null;

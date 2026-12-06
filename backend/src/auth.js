@@ -30,7 +30,7 @@ export function createAuth(web3, config) {
   }
   async function identity(wallet) {
     const [admin, inst] = await Promise.all([web3.admin(), web3.institution(wallet)]);
-    return { address: wallet, roles: ['USER', ...(wallet === admin ? ['ADMIN'] : []), ...(inst.dateRegistered !== 0n ? ['INSTITUTION'] : []), ...(inst.isVerified ? ['VERIFIED_INSTITUTION'] : [])] };
+    return { authType: 'wallet', address: wallet, roles: ['USER', ...(wallet === admin ? ['ADMIN'] : []), ...(inst.dateRegistered !== 0n ? ['INSTITUTION'] : []), ...(inst.isVerified ? ['VERIFIED_INSTITUTION'] : [])] };
   }
   async function requireSession(req, _res, next) {
     try {

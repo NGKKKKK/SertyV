@@ -32,6 +32,7 @@ contract CertificateIssuer {
 
     /// @notice Thời hạn tối đa khi phát hành: 100 năm (tránh tràn khi ép kiểu uint64).
     uint256 public constant MAX_EXPIRY_DAYS = 36500;
+    uint256 public constant USER_ID_CERTIFICATE_VERSION = 1;
 
     address public immutable admin;
     uint256 public certificateCount; // id đã cấp gần nhất; id đầu tiên là 1
@@ -40,6 +41,8 @@ contract CertificateIssuer {
     mapping(uint256 => Certificate) private certificates;
     mapping(address => uint256[]) private studentCerts; // lịch sử id, không bao giờ xóa
     mapping(bytes32 => uint256) private activeCertOf; // khóa (issuer, student, course) => id
+    mapping(uint256 => bool) public isUserIdCertificate;
+    mapping(uint256 => bytes32) private userIdCommitments;
 
     // ============================================================
     // Events
@@ -51,6 +54,12 @@ contract CertificateIssuer {
     event CertificateIssued(
         uint256 indexed id,
         address indexed student,
+        address indexed issuer,
+        bytes32 certificateHash
+    );
+    event CertificateIssuedToUserId(
+        uint256 indexed id,
+        bytes32 indexed userIdCommitment,
         address indexed issuer,
         bytes32 certificateHash
     );
@@ -75,6 +84,7 @@ contract CertificateIssuer {
     error CertificateNotFound();
     error CertificateAlreadyRevoked();
     error NotAuthorizedToRevoke();
+    error InvalidCommitment();
 
     // ============================================================
     // Modifiers
@@ -183,6 +193,42 @@ contract CertificateIssuer {
         activeCertOf[key] = id;
 
         emit CertificateIssued(id, student, msg.sender, c.certificateHash);
+    }
+
+    /// @notice Issues a certificate for an email account without putting its ID or details on-chain.
+    function issueCertificateToUserId(
+        bytes32 userIdCommitment,
+        bytes32 certificateHash,
+        uint256 expiryDays
+    ) external onlyVerifiedInstitution returns (uint256 id) {
+        if (userIdCommitment == bytes32(0) || certificateHash == bytes32(0)) {
+            revert InvalidCommitment();
+        }
+        if (expiryDays > MAX_EXPIRY_DAYS) revert ExpiryTooLong();
+
+        uint64 issueDate = uint64(block.timestamp);
+        uint64 expiryDate = expiryDays == 0
+            ? 0
+            : uint64(block.timestamp + expiryDays * 1 days);
+
+        id = ++certificateCount;
+        Certificate storage c = certificates[id];
+        c.id = id;
+        c.issuerAddress = msg.sender;
+        c.issueDate = issueDate;
+        c.expiryDate = expiryDate;
+        c.isValid = true;
+        c.certificateHash = certificateHash;
+        isUserIdCertificate[id] = true;
+        userIdCommitments[id] = userIdCommitment;
+
+        emit CertificateIssuedToUserId(id, userIdCommitment, msg.sender, certificateHash);
+    }
+
+    function getUserIdCommitment(uint256 id) external view returns (bytes32) {
+        _getCertificate(id);
+        if (!isUserIdCertificate[id]) revert InvalidCommitment();
+        return userIdCommitments[id];
     }
 
     /// @notice Xem chứng chỉ và trạng thái hiệu lực TẠI THỜI ĐIỂM GỌI (Quy tắc 2).

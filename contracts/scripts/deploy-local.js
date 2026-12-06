@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { ContractFactory, JsonRpcProvider } from 'ethers';
 
@@ -12,6 +13,7 @@ const contract = await new ContractFactory(artifact.abi, artifact.bytecode, sign
 await contract.waitForDeployment();
 
 const deployment = {
+  deploymentId: randomUUID(),
   address: await contract.getAddress(),
   admin: await signer.getAddress(),
 };
