@@ -30,3 +30,9 @@
 
 # Snapshot cheatcodes output
 /snapshots
+
+# Local coding agent configuration and instructions
+/.agents/
+/.claude/
+/AGENTS.md
+/CLAUDE.md
